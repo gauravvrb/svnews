@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>News Auto-Compositor Pro (FFmpeg)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Anek+Gujarati:wdth,wght@75,700&family=Baloo+Bhai+2:wght@700&family=Bebas+Neue&family=Lato:wght@400;700&family=Montserrat:wght@400;700&family=Oswald:wght@400;700&family=Playfair+Display:wght@400;700&family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+    
+    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.12.7/dist/umd/ffmpeg.js"></script>
+    <script src="https://unpkg.com/@ffmpeg/util@0.12.1/dist/umd/index.js"></script>
+
+    <style>
+        /* [KEEPING YOUR ORIGINAL STYLES EXACTLY AS THEY WERE] */
+        :root {
+            --bg-grad-start: #0f0c29; --bg-grad-mid: #302b63; --bg-grad-end: #24243e;
+            --panel-bg: rgba(255, 255, 255, 0.08); --panel-border: rgba(255, 255, 255, 0.1);
+            --accent: #00d2ff; --accent-sec: #928DAB; --text-main: #ffffff;
+            --text-muted: #b0b0b0; --input-bg: rgba(0, 0, 0, 0.3);
+            --btn-grad: linear-gradient(90deg, #3a1c71 0%, #d76d77 50%, #ffaf7b 100%);
+            --btn-upload: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        body { 
+            font-family: 'Segoe UI', 'Roboto', sans-serif; 
+            background: linear-gradient(135deg, var(--bg-grad-start), var(--bg-grad-mid), var(--bg-grad-end));
+            color: var(--text-main); margin: 0; padding: 20px; display: flex; gap: 25px; height: 100vh; box-sizing: border-box; overflow: hidden; 
+        }
+        .preview-area { flex: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; min-width: 0; background: rgba(0,0,0,0.2); border-radius: 16px; padding: 20px; backdrop-filter: blur(5px); }
+        .controls-area { flex: 1; background: var(--panel-bg); border: 1px solid var(--panel-border); padding: 25px; overflow-y: auto; border-radius: 16px; box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37); backdrop-filter: blur(8px); display: flex; flex-direction: column; gap: 20px; min-width: 350px; }
+        .controls-area::-webkit-scrollbar { width: 8px; }
+        .controls-area::-webkit-scrollbar-track { background: rgba(0,0,0,0.1); }
+        .controls-area::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
+        canvas { background: #000; width: 100%; height: auto; max-height: 75vh; border-radius: 8px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); }
+        h3 { border-bottom: 2px solid var(--accent); padding-bottom: 8px; margin: 0 0 15px 0; color: var(--accent); font-size: 1.1rem; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 800; }
+        .control-group { background: rgba(0,0,0,0.2); padding: 15px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.05); }
+        label { display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 5px; font-weight: 600; }
+        input[type="text"], input[type="number"], select { width: 100%; background: var(--input-bg); border: 1px solid rgba(255,255,255,0.1); color: white; padding: 10px; margin-bottom: 12px; border-radius: 6px; box-sizing: border-box; font-family: inherit; transition: border 0.3s; }
+        input[type="text"]:focus, input[type="number"]:focus { border-color: var(--accent); outline: none; }
+        input[type="color"] { width: 100%; height: 40px; border: none; padding: 0; margin-bottom: 12px; cursor: pointer; border-radius: 6px; background: transparent; }
+        input[type="file"] { display: none; }
+        .file-upload-btn { display: inline-block; width: 100%; padding: 10px; background: var(--btn-upload); color: white; text-align: center; border-radius: 6px; cursor: pointer; font-size: 0.9rem; font-weight: bold; transition: transform 0.2s, box-shadow 0.2s; box-sizing: border-box; margin-bottom: 5px; }
+        .file-upload-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4); }
+        .file-status { font-size: 0.75rem; color: #ff6b6b; display: block; margin-bottom: 15px; text-align: center; font-style: italic; }
+        .file-status.loaded { color: #51cf66; font-style: normal; }
+        .row { display: flex; gap: 10px; }
+        .half { flex: 1; }
+        .third { flex: 1; }
+        button { width: 100%; padding: 12px; border: none; font-weight: bold; cursor: pointer; border-radius: 6px; transition: all 0.3s; text-transform: uppercase; letter-spacing: 0.5px; }
+        button.preview { background: rgba(255,255,255,0.1); color: #fff; margin-bottom: 10px; border: 1px solid rgba(255,255,255,0.2); }
+        button.preview:hover { background: rgba(255,255,255,0.2); }
+        button.add-line { background: transparent; border: 1px dashed var(--accent); color: var(--accent); padding: 8px; margin-top: -5px; margin-bottom: 15px; font-size: 0.8rem; }
+        button.add-line:hover { background: rgba(0, 210, 255, 0.1); }
+        button.download { background: linear-gradient(45deg, #11998e, #38ef7d); color: white; padding: 18px; font-size: 1.1rem; box-shadow: 0 4px 15px rgba(56, 239, 125, 0.3); margin-top: auto; }
+        button.download:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(56, 239, 125, 0.5); }
+        button.download:disabled { background: #444; cursor: not-allowed; transform: none; box-shadow: none; opacity: 0.5; }
+        #progressContainer { width: 100%; height: 6px; background: rgba(255,255,255,0.1); margin-top: 15px; border-radius: 10px; overflow: hidden; display: none; }
+        #progressBar { height: 100%; width: 0%; background: var(--accent); transition: width 0.2s linear; box-shadow: 0 0 10px var(--accent); }
+        details { margin-bottom: 10px; }
+        summary { cursor: pointer; color: var(--accent); font-size: 0.8rem; outline: none; margin-bottom: 10px; user-select: none; }
+        @media (max-width: 960px) { body { flex-direction: column; height: auto; overflow-y: auto; padding: 10px; gap: 10px; } .preview-area { position: sticky; top: 0; z-index: 100; padding: 10px; border-radius: 0; border-bottom: 1px solid #333; } canvas { max-height: 40vh; } .controls-area { border-radius: 8px; box-shadow: none; } }
+    </style>
+</head>
+<body>
+
+    <div class="preview-area">
+        <canvas id="canvas" width="1920" height="1080"></canvas>
+        <div style="width: 90%; margin: 10px auto 0 auto;">
+            <div id="progressContainer"><div id="progressBar"></div></div>
+            <div style="margin-top: 5px; color: #aaa; font-size: 0.8rem; text-align: center;">
+                Status: <span id="status" style="color:white; font-weight:bold;">Waiting for video...</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls-area">
+        <div class="control-group">
+            <h3>1. Upload Media</h3>
+            <label for="videoInput" class="file-upload-btn">🎥 Choose Video</label>
+            <input type="file" id="videoInput" accept="video/*">
+            <span id="videoStatus" class="file-status">No file chosen</span>
+
+            <label for="frameInput" class="file-upload-btn">🖼️ Choose Frame</label>
+            <input type="file" id="frameInput" accept="image/*">
+            <span id="frameStatus" class="file-status loaded">✓ Default loaded</span>
+            <hr style="border:0; border-top:1px solid rgba(255,255,255,0.1); margin: 15px 0;">
+            
+            <label for="logoInput" class="file-upload-btn">🆔 Choose Logo</label>
+            <input type="file" id="logoInput" accept="video/*, image/*">
+            <span id="logoStatus" class="file-status loaded">✓ Default loaded</span>
+            
+            <details>
+                <summary>Logo Settings</summary>
+                <div class="row">
+                    <div class="third"><label>Size</label><input type="number" id="logoSize" value="195"></div>
+                    <div class="third"><label>X</label><input type="number" id="logoX" value="1662"></div>
+                    <div class="third"><label>Y</label><input type="number" id="logoY" value="41"></div>
+                </div>
+            </details>
+
+            <label for="breakingInput" class="file-upload-btn">⚡ Choose Anim</label>
+            <input type="file" id="breakingInput" accept="video/*, image/*">
+            <span id="breakingStatus" class="file-status loaded">✓ Default loaded</span>
+            <details>
+                <summary>Animation Settings</summary>
+                <div class="row">
+                    <div class="third"><label>Size</label><input type="number" id="breakingSize" value="250"></div>
+                    <div class="third"><label>X</label><input type="number" id="breakingX" value="45"></div>
+                    <div class="third"><label>Y</label><input type="number" id="breakingY" value="884"></div>
+                </div>
+            </details>
+        </div>
+
+        <div class="control-group">
+            <h3>2. City</h3>
+            <label>Location Name</label>
+            <input type="text" id="tlText" value="રાજકોટ">
+            <details>
+                <summary>City Settings</summary>
+                <label>Font</label>
+                <select id="tlFont">
+                    <option value="'Baloo Bhai 2', cursive" selected>Baloo Bhai 2</option>
+                    <option value="'Anek Gujarati', sans-serif">Anek Gujarati</option>
+                    <option value="Arial">Arial</option>
+                    <option value="'Roboto', sans-serif">Roboto</option>
+                </select>
+                <div class="row">
+                    <div class="third"><label>Size</label><input type="number" id="tlSize" value="31"></div>
+                    <div class="third"><label>X</label><input type="number" id="tlX" value="161"></div>
+                    <div class="third"><label>Y</label><input type="number" id="tlY" value="81"></div>
+                </div>
+                <label>Color</label>
+                <input type="color" id="tlColor" value="#ffffff">
+            </details>
+        </div>
+
+        <div class="control-group">
+            <h3>3. Bottom Ticker</h3>
+            <label>Scrolling Text</label>
+            <input type="text" id="scrollText" value="જ્ઞાતિના સર્વાંગી વિકાસનું કેન્દ્ર * સંસ્કાર સિંચન માટે અનોખું મંચ *">
+            <details>
+                <summary>Ticker Settings</summary>
+                <label>Font</label>
+                <select id="tickerFont">
+                    <option value="'Baloo Bhai 2', cursive" selected>Baloo Bhai 2</option>
+                    <option value="'Anek Gujarati', sans-serif">Anek Gujarati</option>
+                    <option value="Arial">Arial</option>
+                </select>
+                <div class="row">
+                    <div class="third"><label>Size</label><input type="number" id="tickerSize" value="40"></div>
+                    <div class="third"><label>Speed</label><input type="number" id="tickerSpeed" value="200"></div>
+                    <div class="third"><label>Y</label><input type="number" id="tickerY" value="1060"></div>
+                </div>
+            </details>
+        </div>
+
+        <div class="control-group">
+            <h3>4. Headlines</h3>
+            <div id="headlinesContainer">
+                <input type="text" class="hl-input" value="જ્ઞાતિના સર્વાંગી વિકાસનું કેન્દ્ર">
+                <input type="text" class="hl-input" value="સંસ્કાર સિંચન માટે અનોખું મંચ">
+            </div>
+            <button id="btnAddLine" class="add-line">+ Add New Line</button>
+            <details>
+                <summary>Headline Settings</summary>
+                <label>Headline Font</label>
+                <select id="hlFont">
+                    <option value="'Anek Gujarati', sans-serif" selected>Anek Gujarati</option>
+                    <option value="'Baloo Bhai 2', cursive">Baloo Bhai 2</option>
+                </select>
+                 <div class="row">
+                    <div class="half"><label>Switch (Sec)</label><input type="number" id="brInterval" value="4"></div>
+                    <div class="half"><label>Font Size</label><input type="number" id="hlSize" value="58"></div>
+                </div>
+            </details>
+        </div>
+
+        <div style="margin-top:auto; padding-top:20px;">
+            <button id="btnPreview" class="preview">▶ Check Preview</button>
+            <button id="btnDownload" class="download" disabled>Render High Quality MP4</button>
+        </div>
+    </div>
+
+    <script>
+        // --- FFmpeg SETUP ---
+        const { FFmpeg } = FFmpegWASM;
+        const { fetchFile } = FFmpegUtil;
+        let ffmpeg = null;
+
+        async function loadFFmpeg() {
+            if (ffmpeg) return;
+            ffmpeg = new FFmpeg();
+            ffmpeg.on('log', ({ message }) => {
+                console.log(message);
+                if(message.includes('time=')) statusEl.innerText = "FFmpeg Processing: " + message;
+            });
+            await ffmpeg.load({
+                coreURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
+                wasmURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'
+            });
+            console.log("FFmpeg Loaded");
+        }
+
+        // --- CANVAS CONFIG ---
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { alpha: false });
+        const statusEl = document.getElementById('status');
+        const progressBar = document.getElementById('progressBar');
+        const progressContainer = document.getElementById('progressContainer');
+        const btnDownload = document.getElementById('btnDownload');
+
+        // --- ASSET VARIABLES ---
+        const frameCanvas = document.createElement('canvas'); frameCanvas.width = 1920; frameCanvas.height = 1080;
+        const frameCtx = frameCanvas.getContext('2d');
+        let frameLoaded = false;
+        
+        const mainVideo = document.createElement('video');
+        const logoVideo = document.createElement('video'); 
+        const breakingVideo = document.createElement('video');
+        [mainVideo, logoVideo, breakingVideo].forEach(v => {
+            v.crossOrigin = "anonymous"; v.muted = true; v.loop = true; v.playsInline = true;
+        });
+        mainVideo.loop = false;
+
+        // --- UI HANDLERS ---
+        document.getElementById('btnAddLine').addEventListener('click', () => {
+            const i = document.createElement('input'); i.type='text'; i.className='hl-input'; i.placeholder="Headline...";
+            document.getElementById('headlinesContainer').appendChild(i);
+        });
+
+        function getHeadlineList() {
+            const inputs = document.querySelectorAll('.hl-input');
+            let lines = []; inputs.forEach(i => { if(i.value.trim()!=="") lines.push(i.value); });
+            return lines.length ? lines : [" "];
+        }
+
+        function removeGreenScreen(img) {
+            frameCtx.clearRect(0,0,1920,1080); frameCtx.drawImage(img,0,0,1920,1080);
+            let d = frameCtx.getImageData(0,0,1920,1080); let data = d.data;
+            for(let i=0; i<data.length; i+=4) {
+                if(data[i+1]>100 && data[i]<100 && data[i+2]<100) data[i+3]=0;
+            }
+            frameCtx.putImageData(d,0,0); frameLoaded=true;
+        }
+
+        function loadDefaultAsset(f, t, el, id) {
+            if(t==='image') { 
+                const img=new Image(); img.crossOrigin="anonymous"; img.src=f; 
+                img.onload=()=>removeGreenScreen(img); 
+            } else { 
+                el.src=f; el.load(); el.play().catch(e=>console.log(e)); 
+            }
+        }
+
+        window.addEventListener('load', () => {
+            loadDefaultAsset('frame.jpg', 'image', null);
+            loadDefaultAsset('Logo.webm', 'video', logoVideo);
+            loadDefaultAsset('BreakigNews.webm', 'video', breakingVideo);
+            requestAnimationFrame(drawFrame);
+            loadFFmpeg(); // Preload FFmpeg
+        });
+
+        function setStatus(id,t,ok) { const el=document.getElementById(id); el.innerText=t; el.className=ok?"file-status loaded":"file-status"; }
+        
+        document.getElementById('frameInput').addEventListener('change', (e) => {
+            if(e.target.files[0]) {
+                const img=new Image(); img.src=URL.createObjectURL(e.target.files[0]);
+                img.onload=()=>{ removeGreenScreen(img); setStatus('frameStatus','✓ Loaded',true); };
+            }
+        });
+        
+        ['logoInput','breakingInput'].forEach((id, idx) => {
+            const el = idx===0?logoVideo:breakingVideo;
+            const stat = idx===0?'logoStatus':'breakingStatus';
+            document.getElementById(id).addEventListener('change', (e)=>{
+                if(e.target.files[0]) { el.src=URL.createObjectURL(e.target.files[0]); el.load(); el.play(); setStatus(stat,'✓ Loaded',true); }
+            });
+        });
+
+        document.getElementById('videoInput').addEventListener('change', (e) => {
+            if(e.target.files[0]) {
+                mainVideo.src=URL.createObjectURL(e.target.files[0]);
+                mainVideo.onloadedmetadata=()=>{
+                    setStatus('videoStatus','✓ Loaded',true);
+                    btnDownload.disabled=false;
+                    btnDownload.innerText = "Render High Quality MP4";
+                    statusEl.innerText = "Ready to Render.";
+                }
+            }
+        });
+
+        // --- ANIMATION ENGINE ---
+        let isRendering = false, isPreviewing = false;
+        let scrollX = 1920, loopIndex = 0, loopProgress = 0, loopPhase = 'in', holdTimer = 0, lastTime = 0;
+
+        function drawFrame(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            const dt = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+
+            if (mainVideo.readyState >= 2) ctx.drawImage(mainVideo, 0, 0, canvas.width, canvas.height);
+            else { ctx.fillStyle="#000"; ctx.fillRect(0,0,1920,1080); }
+
+            if(frameLoaded) ctx.drawImage(frameCanvas,0,0);
+
+            [logoVideo, breakingVideo].forEach((v, i) => {
+                if(v.readyState>=2) {
+                    const prefix = i===0?'logo':'breaking';
+                    const s=parseInt(document.getElementById(prefix+'Size').value), x=parseInt(document.getElementById(prefix+'X').value), y=parseInt(document.getElementById(prefix+'Y').value);
+                    ctx.drawImage(v, x, y, s, s * (v.videoHeight/v.videoWidth));
+                }
+            });
+
+            const tlText=document.getElementById('tlText').value;
+            const tlSize=parseInt(document.getElementById('tlSize').value);
+            const tlX=parseInt(document.getElementById('tlX').value);
+            const tlY=parseInt(document.getElementById('tlY').value);
+            
+            ctx.font=`bold ${tlSize}px ${document.getElementById('tlFont').value}`;
+            const metrics=ctx.measureText(tlText);
+            ctx.fillStyle="#cc0000"; ctx.fillRect(tlX-(metrics.width/2)-15, tlY-tlSize+6, metrics.width+30, tlSize+8);
+            ctx.fillStyle=document.getElementById('tlColor').value; ctx.textAlign="center"; ctx.fillText(tlText, tlX, tlY);
+
+            const scText=document.getElementById('scrollText').value;
+            const tickY=parseInt(document.getElementById('tickerY').value);
+            ctx.font=`bold ${document.getElementById('tickerSize').value}px ${document.getElementById('tickerFont').value}`;
+            ctx.fillStyle="#000"; ctx.textAlign="left";
+            const tw=ctx.measureText(scText).width;
+            ctx.fillText(scText, scrollX, tickY); ctx.fillText(scText, scrollX+tw+100, tickY);
+            
+            if(isPreviewing || isRendering) {
+                scrollX -= parseInt(document.getElementById('tickerSpeed').value)*dt;
+                if(scrollX<=-(tw+100)) scrollX += (tw+100);
+                updateHeadlines(dt);
+            }
+            drawHeadline();
+
+            if(isPreviewing || isRendering) requestAnimationFrame(drawFrame);
+            else setTimeout(()=>requestAnimationFrame(drawFrame), 100);
+        }
+
+        function updateHeadlines(dt) {
+            const speed = 2.5 * dt;
+            if(loopPhase==='in') { loopProgress+=speed; if(loopProgress>=1) { loopProgress=1; loopPhase='hold'; holdTimer=0; }}
+            else if(loopPhase==='hold') { holdTimer+=dt; if(holdTimer>=parseInt(document.getElementById('brInterval').value)) loopPhase='out'; }
+            else if(loopPhase==='out') { loopProgress-=speed; if(loopProgress<=0) { loopProgress=0; loopPhase='in'; loopIndex++; }}
+        }
+
+        function drawHeadline() {
+            const lines = getHeadlineList(); const txt = lines[loopIndex%lines.length]||"";
+            const x=1080, y=972, slide=1000;
+            let off=0; if(loopPhase==='in') off=(1-loopProgress)*slide; else if(loopPhase==='out') off=(1-loopProgress)*-slide;
+            
+            ctx.save(); ctx.beginPath(); ctx.rect(x-800, y-100, 1600, 150); ctx.clip();
+            ctx.globalAlpha=Math.min(1, loopProgress*2); 
+            ctx.font=`bold ${document.getElementById('hlSize').value}px ${document.getElementById('hlFont').value}`;
+            ctx.fillStyle="#fff"; ctx.textAlign="center"; ctx.fillText(txt, x+off, y); ctx.restore();
+        }
+
+        document.getElementById('btnPreview').addEventListener('click', () => {
+            if(isPreviewing) { isPreviewing=false; mainVideo.pause(); document.getElementById('btnPreview').innerText="▶ Check Preview"; }
+            else { isPreviewing=true; mainVideo.muted=true; mainVideo.loop=true; mainVideo.play(); lastTime=performance.now(); document.getElementById('btnPreview').innerText="⏹ Stop Preview"; }
+        });
+
+        // --- RENDER & FFmpeg PROCESSING ---
+        btnDownload.addEventListener('click', async () => {
+            if(!mainVideo.src) return;
+            if(!ffmpeg) await loadFFmpeg();
+
+            isPreviewing=false; isRendering=true; btnDownload.disabled=true;
+            progressContainer.style.display='block'; statusEl.innerText="Recording Canvas...";
+
+            // 1. Record Canvas to WebM
+            const stream = canvas.captureStream(30);
+            
+            // Add Audio
+            let audioStream;
+            if(mainVideo.captureStream) audioStream = mainVideo.captureStream();
+            else if(mainVideo.mozCaptureStream) audioStream = mainVideo.mozCaptureStream();
+            if(audioStream && audioStream.getAudioTracks().length) stream.addTrack(audioStream.getAudioTracks()[0]);
+
+            const chunks = [];
+            const recorder = new MediaRecorder(stream, { mimeType: 'video/webm; codecs=vp8', videoBitsPerSecond: 8000000 });
+            
+            recorder.ondataavailable = e => { if(e.data.size>0) chunks.push(e.data); };
+            
+            recorder.onstop = async () => {
+                const webmBlob = new Blob(chunks, { type: 'video/webm' });
+                statusEl.innerText = "Transcoding to MP4 with FFmpeg...";
+                
+                // 2. FFmpeg Conversion
+                try {
+                    const data = await fetchFile(webmBlob);
+                    await ffmpeg.writeFile('input.webm', data);
+
+                    // Run FFmpeg: Convert WebM to MP4 (H.264)
+                    // -preset ultrafast (for speed) 
+                    // -crf 23 (good quality)
+                    // -c:a aac (compatible audio)
+                    await ffmpeg.exec(['-i', 'input.webm', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-c:a', 'aac', 'output.mp4']);
+                    
+                    const outputData = await ffmpeg.readFile('output.mp4');
+                    const outputBlob = new Blob([outputData.buffer], { type: 'video/mp4' });
+                    
+                    const url = URL.createObjectURL(outputBlob);
+                    const a = document.createElement('a'); a.style.display='none'; a.href=url; a.download='News_Video_Final.mp4';
+                    document.body.appendChild(a); a.click();
+                    
+                    statusEl.innerText = "Done!";
+                } catch(err) {
+                    console.error(err);
+                    statusEl.innerText = "Error in FFmpeg (Check Headers)";
+                }
+
+                isRendering=false; btnDownload.disabled=false;
+                setTimeout(()=>{ progressContainer.style.display='none'; progressBar.style.width='0%'; }, 2000);
+            };
+
+            mainVideo.currentTime=0; mainVideo.loop=false; mainVideo.muted=false;
+            await new Promise(r => { mainVideo.onseeked=r; mainVideo.currentTime=0; });
+            
+            recorder.start(); mainVideo.play(); lastTime=performance.now();
+
+            mainVideo.ontimeupdate = () => {
+                if(!isRendering) return;
+                const pct=(mainVideo.currentTime/mainVideo.duration)*100;
+                progressBar.style.width=`${pct}%`;
+            };
+            mainVideo.onended = () => recorder.stop();
+        });
+    </script>
+</body>
+</html>
