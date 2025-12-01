@@ -182,23 +182,34 @@
     </div>
 
     <script>
-        // --- FFmpeg SETUP ---
+        // --- FFmpeg SETUP (UPDATED FIX) ---
         const { FFmpeg } = FFmpegWASM;
-        const { fetchFile } = FFmpegUtil;
+        const { fetchFile, toBlobURL } = FFmpegUtil; // We need toBlobURL
         let ffmpeg = null;
 
         async function loadFFmpeg() {
             if (ffmpeg) return;
+            
+            const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
             ffmpeg = new FFmpeg();
+            
             ffmpeg.on('log', ({ message }) => {
                 console.log(message);
-                if(message.includes('time=')) statusEl.innerText = "FFmpeg Processing: " + message;
+                if(message.includes('time=')) statusEl.innerText = "Processing: " + message;
             });
-            await ffmpeg.load({
-                coreURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
-                wasmURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'
-            });
-            console.log("FFmpeg Loaded");
+
+            // ERROR FIX: We load the core files as Blobs to bypass Vercel/CDN security issues
+            try {
+                await ffmpeg.load({
+                    coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+                    wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+                });
+                console.log("FFmpeg Loaded Successfully!");
+                statusEl.innerText = "System Ready. Load Video to Start.";
+            } catch (error) {
+                console.error("FFmpeg Load Error:", error);
+                statusEl.innerText = "Error Loading Engine. Check Console.";
+            }
         }
 
         // --- CANVAS CONFIG ---
@@ -257,7 +268,7 @@
             loadDefaultAsset('Logo.webm', 'video', logoVideo);
             loadDefaultAsset('BreakigNews.webm', 'video', breakingVideo);
             requestAnimationFrame(drawFrame);
-            loadFFmpeg(); // Preload FFmpeg
+            loadFFmpeg(); // Preload FFmpeg immediately
         });
 
         function setStatus(id,t,ok) { const el=document.getElementById(id); el.innerText=t; el.className=ok?"file-status loaded":"file-status"; }
@@ -284,7 +295,7 @@
                     setStatus('videoStatus','✓ Loaded',true);
                     btnDownload.disabled=false;
                     btnDownload.innerText = "Render High Quality MP4";
-                    statusEl.innerText = "Ready to Render.";
+                    // statusEl.innerText = "Ready to Render."; // Removed to avoid overwriting FFmpeg status
                 }
             }
         });
@@ -365,7 +376,7 @@
         // --- RENDER & FFmpeg PROCESSING ---
         btnDownload.addEventListener('click', async () => {
             if(!mainVideo.src) return;
-            if(!ffmpeg) await loadFFmpeg();
+            if(!ffmpeg) { await loadFFmpeg(); } // Attempt to load if not already loaded
 
             isPreviewing=false; isRendering=true; btnDownload.disabled=true;
             progressContainer.style.display='block'; statusEl.innerText="Recording Canvas...";
@@ -392,11 +403,6 @@
                 try {
                     const data = await fetchFile(webmBlob);
                     await ffmpeg.writeFile('input.webm', data);
-
-                    // Run FFmpeg: Convert WebM to MP4 (H.264)
-                    // -preset ultrafast (for speed) 
-                    // -crf 23 (good quality)
-                    // -c:a aac (compatible audio)
                     await ffmpeg.exec(['-i', 'input.webm', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-c:a', 'aac', 'output.mp4']);
                     
                     const outputData = await ffmpeg.readFile('output.mp4');
@@ -409,7 +415,7 @@
                     statusEl.innerText = "Done!";
                 } catch(err) {
                     console.error(err);
-                    statusEl.innerText = "Error in FFmpeg (Check Headers)";
+                    statusEl.innerText = "Error in FFmpeg (Check Console)";
                 }
 
                 isRendering=false; btnDownload.disabled=false;
